@@ -54,6 +54,10 @@ IDENTIFIERS = {
 }
 
 SUMMARY_IDENTIFIERS = {
+    "year_group": ("Five-year group the row covers", "2001-05, 2006-10, 2011-15, 2016-20, 2021-25",
+                   "year_group_summary.csv also has an 'All years (2001-25)' row (order 6) combining every year. "
+                   "Filter it out of charts comparing the five groups. Factors only recorded from 2006 are blank "
+                   "in that row."),
     "team_group": ("Which teams the row combines", "",
                    "'Top 8', 'Rest of league', or 'All teams' (every team, a league-wide baseline)."),
     "team_seasons": ("Number of team-years combined in the row", "Count of team-year rows",
@@ -126,6 +130,20 @@ FACTOR_NOTES = {
     "deep_pass_rate": "Deep = 20+ air yards.",
     "cpoe": "In percentage points: +2 means the QB completed 2% more passes than expected given how hard the "
             "throws were. Based on nflverse's completion probability model.",
+    "giveaway_rate_close": "Close = score within 8 points at the snap. Offensive plays only (special-teams fumbles "
+                           "not counted). Format as % in Power BI (0.021 = 2.1% of plays).",
+    "takeaway_rate_close": "Close = score within 8 points at the snap. Defensive plays only.",
+    "third_down_conv_rate_close": "Close = score within 8 points at the snap.",
+    "off_success_rate_close": "A play is a 'success' if its EPA is above zero.",
+    "off_epa_per_play_close": "Do not show as a % difference between groups: the rest of the league is below zero, "
+                              "so percentage comparisons are meaningless. Compare the raw values instead.",
+    "def_success_rate_close": "Lower = better defence.",
+    "def_epa_per_play_close": "Lower = better defence. Same warning as offensive EPA: compare raw values, not % "
+                              "differences.",
+    "explosive_play_rate_close": "Explosive = pass gaining 20+ yards or run gaining 10+ yards.",
+    "penalty_rate_close": "Accepted penalties committed by the team on any close-game play (including special "
+                          "teams), divided by the team's close-game offensive and defensive plays. An approximate "
+                          "rate for comparing groups.",
 }
 
 COUNTS = {
@@ -200,6 +218,19 @@ COUNTS = {
     "net_penalties": ("Penalties drawn minus committed", "penalties_drawn - penalties", ""),
     "turnover_margin": ("Takeaways minus giveaways", "takeaways - giveaways", ""),
     "q4_point_diff": ("4th-quarter point differential", "q4_points_for - q4_points_against", ""),
+    "close_giveaways": ("Giveaways on close-game offensive plays", "Count", "Close = within 8 points at the snap."),
+    "close_off_epa": ("Total EPA on close-game offensive plays", "Sum of EPA", ""),
+    "close_off_success": ("Close-game offensive plays with positive EPA", "Count", ""),
+    "close_explosive_plays": ("Explosive close-game offensive plays", "Count", ""),
+    "close_third_att": ("Close-game 3rd-down plays", "Count", ""),
+    "close_third_conv": ("Close-game 3rd downs converted", "Count", ""),
+    "def_close_plays": ("Opponent close-game offensive plays", "Count", ""),
+    "def_close_epa": ("Total EPA allowed on opponent close-game plays", "Sum of EPA", ""),
+    "def_close_success": ("Opponent close-game plays with positive EPA", "Count", ""),
+    "def_close_takeaways": ("Takeaways on opponent close-game plays", "Count", ""),
+    "close_penalties": ("Accepted penalties committed by the team with the score within 8", "Count", ""),
+    "close_snaps": ("Close-game offensive + defensive plays", "close_plays + def_close_plays",
+                    "Denominator for penalty_rate_close."),
 }
 
 TEAM_GAMES = {
@@ -336,6 +367,7 @@ def factor_rows():
 
 
 FACTOR_META = factor_rows()
+N_FACTORS = len(FACTORS)
 FACTOR_CATEGORY = {f[0]: f[3] for f in FACTORS}
 
 # ---------------------------------------------------------------------------
@@ -347,8 +379,9 @@ FILES = [
         "file": "year_group_summary.csv",
         "title": "Year group summary",
         "what": "The main comparison file. One row per five-year group and team group "
-                "(5 year groups x 3 team groups = 15 rows).",
-        "contains": "All 52 factors for the Top 8, the Rest of league, and All teams in each five-year group. "
+                "(5 year groups plus an 'All years' row, x 3 team groups = 18 rows).",
+        "contains": f"All {N_FACTORS} factors for the Top 8, the Rest of league, and All teams in each five-year group, "
+                    "plus an 'All years (2001-25)' row that combines every year. "
                     "Each factor was calculated by adding up the counts for every team in the group first and "
                     "then dividing, so every play is weighted equally. The calculations below refer to count "
                     "columns found in team_season_factors.csv.",
@@ -364,7 +397,7 @@ FILES = [
         "title": "Year summary",
         "what": "The same as the year group summary but for each individual year "
                 "(25 years x 3 team groups = 75 rows).",
-        "contains": "All 52 factors for the Top 8, the Rest of league, and All teams in every year from 2001 to "
+        "contains": f"All {N_FACTORS} factors for the Top 8, the Rest of league, and All teams in every year from 2001 to "
                     "2025, calculated the same way (counts added up first, then divided).",
         "uses": "Line charts showing trends year by year, such as the jump in 2-point tries after the 2015 rule "
                 "change or the rise in 4th-down attempts. Single-year Top 8 values are based on only 8 teams, so "
@@ -378,7 +411,7 @@ FILES = [
         "title": "Team season factors",
         "what": "One row per team per year (799 rows: 31 teams in 2001 and 32 in every year after).",
         "contains": "Each team's regular-season record and rank (whole game, not just the 4th quarter), whether "
-                    "it was a top-8 team, all 52 factors for that team, and about 70 raw count columns that the "
+                    f"it was a top-8 team, all {N_FACTORS} factors for that team, and about 80 raw count columns that the "
                     "factors are calculated from.",
         "uses": "Looking at individual teams (e.g. which teams were the top 8 each year), scatter plots such as "
                 "win % against turnover margin, and checking or rebuilding any factor from its counts. Rates for "
@@ -421,7 +454,7 @@ FILES = [
     {
         "file": "factor_dictionary.csv",
         "title": "Factor dictionary",
-        "what": "One row per factor (52 rows).",
+        "what": f"One row per factor ({N_FACTORS} rows).",
         "contains": "Each factor's column name, the count columns used to calculate it, its category, a "
                     "readable label, a description, the first year with reliable data, and the source.",
         "uses": "Keeping definitions consistent across the group, labelling charts, grouping factors by "
@@ -571,12 +604,12 @@ def main():
         write_cell(cell, text, bold=True, color="FFFFFF", size=9)
         shade(cell, NAVY)
     glance_rows = [
-        ("year_group_summary.csv", "Year group x team group (15)", "Main five-year-group comparison"),
+        ("year_group_summary.csv", "Year group x team group (18)", "Main five-year-group comparison"),
         ("year_summary.csv", "Year x team group (75)", "Year-by-year trend lines"),
         ("team_season_factors.csv", "Team x year (799)", "Team-level detail, standings, raw counts"),
         ("team_games.csv", "Team x game (12,942)", "Close games, comebacks, game context"),
         ("q4_plays.csv", "4th-quarter play (309,208)", "Custom measures from individual plays"),
-        ("factor_dictionary.csv", "Factor (52)", "Definitions and chart labels"),
+        ("factor_dictionary.csv", f"Factor ({N_FACTORS})", "Definitions and chart labels"),
     ]
     for row in glance_rows:
         cells = glance.add_row().cells

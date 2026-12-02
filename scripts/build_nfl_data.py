@@ -25,6 +25,7 @@ SEASONS = list(range(2001, 2026))
 ERA_LENGTH = 5
 TOP_N = 8
 CLOSE_MARGIN = 8  # one-score game
+ALL_YEARS_LABEL = f"All years ({SEASONS[0]}-{str(SEASONS[-1])[-2:]})"
 
 PBP_URL = "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_{season}.parquet"
 GAMES_URL = "https://github.com/nflverse/nfldata/raw/master/data/games.csv"
@@ -169,6 +170,26 @@ FACTORS = [
      "Share of pass attempts thrown 20+ air yards", CHARTED_FROM_2006),
     ("cpoe", "cpoe_sum", "cpoe_att", "Quarterback play", "Completion % over expected",
      "Completion percentage above expected, in percentage points", CHARTED_FROM_2006),
+    # Close-game versions (score within 8 points at the snap)
+    ("giveaway_rate_close", "close_giveaways", "close_plays", "Close-game separators", "Giveaway rate (close)",
+     "Share of close-game offensive plays that ended in an interception or lost fumble", None),
+    ("takeaway_rate_close", "def_close_takeaways", "def_close_plays", "Close-game separators",
+     "Takeaway rate (close)", "Share of opponent close-game plays that ended in a takeaway", None),
+    ("third_down_conv_rate_close", "close_third_conv", "close_third_att", "Close-game separators",
+     "3rd-down conversion rate (close)", "Share of close-game 3rd downs converted", None),
+    ("off_success_rate_close", "close_off_success", "close_plays", "Close-game separators",
+     "Offensive success rate (close)", "Share of close-game offensive plays with positive EPA", None),
+    ("off_epa_per_play_close", "close_off_epa", "close_plays", "Close-game separators",
+     "Offensive EPA / play (close)", "Expected points added per close-game offensive play", None),
+    ("def_success_rate_close", "def_close_success", "def_close_plays", "Close-game separators",
+     "Defensive success rate allowed (close)", "Share of opponent close-game plays with positive EPA", None),
+    ("def_epa_per_play_close", "def_close_epa", "def_close_plays", "Close-game separators",
+     "Defensive EPA / play allowed (close)", "Expected points added per opponent close-game play", None),
+    ("explosive_play_rate_close", "close_explosive_plays", "close_plays", "Close-game separators",
+     "Explosive play rate (close)", "Share of close-game offensive plays that were 20+ yd passes or 10+ yd runs",
+     None),
+    ("penalty_rate_close", "close_penalties", "close_snaps", "Close-game separators", "Penalty rate (close)",
+     "Penalties committed per close-game snap (offence + defence)", None),
 ]
 
 OUTPUT_COLUMN_NAMES = {
@@ -343,6 +364,13 @@ def offense_counts(q4):
         fg50_made=(q4["field_goal_result"] == "made") & (q4["kick_distance"] >= 50),
         fg_distance_sum=q4["kick_distance"].where(q4["field_goal_attempt"] == 1, 0).fillna(0),
         giveaways=q4["is_turnover"],
+        close_giveaways=q4["is_turnover"] & q4["is_close"],
+        close_off_epa=q4["epa"].where(q4["is_scrimmage"] & q4["is_close"], 0),
+        close_off_success=q4["is_scrimmage"] & q4["is_close"] & (q4["success"] == 1),
+        close_explosive_plays=q4["is_explosive"] & q4["is_close"],
+        close_third_att=q4["is_scrimmage"] & q4["is_close"] & (q4["down"] == 3),
+        close_third_conv=q4["is_scrimmage"] & q4["is_close"] & (q4["down"] == 3)
+        & (q4["third_down_converted"] == 1),
     )
     cols = [
         "off_plays", "pass_plays", "rush_plays", "close_plays", "close_pass_plays", "shotgun_plays",
@@ -350,7 +378,8 @@ def offense_counts(q4):
         "dropbacks", "sacks_taken", "scrambles", "air_yards_att", "air_yards_sum", "deep_passes", "cpoe_att",
         "cpoe_sum", "third_att", "third_conv", "fourth_decisions", "fourth_go", "close_fourth_decisions",
         "close_fourth_go", "fourth_conv", "fourth_conv_att", "two_pt_att", "two_pt_made", "xp_att", "xp_made",
-        "fg_att", "fg_made", "fg50_att", "fg50_made", "fg_distance_sum", "giveaways",
+        "fg_att", "fg_made", "fg50_att", "fg50_made", "fg_distance_sum", "giveaways", "close_giveaways",
+        "close_off_epa", "close_off_success", "close_explosive_plays", "close_third_att", "close_third_conv",
     ]
     out = p.groupby(["season", "posteam"])[cols].sum().astype(float)
     out.index.names = ["season", "team"]
@@ -368,9 +397,14 @@ def defense_counts(q4):
         takeaways=q4["is_turnover"],
         def_third_att=q4["is_scrimmage"] & (q4["down"] == 3),
         def_third_conv=q4["is_scrimmage"] & (q4["down"] == 3) & (q4["third_down_converted"] == 1),
+        def_close_plays=q4["is_scrimmage"] & q4["is_close"],
+        def_close_epa=q4["epa"].where(q4["is_scrimmage"] & q4["is_close"], 0),
+        def_close_success=q4["is_scrimmage"] & q4["is_close"] & (q4["success"] == 1),
+        def_close_takeaways=q4["is_turnover"] & q4["is_close"],
     )
     cols = ["def_plays", "def_epa", "def_success", "def_explosive_plays", "def_dropbacks", "sacks_made",
-            "takeaways", "def_third_att", "def_third_conv"]
+            "takeaways", "def_third_att", "def_third_conv", "def_close_plays", "def_close_epa",
+            "def_close_success", "def_close_takeaways"]
     out = p.groupby(["season", "defteam"])[cols].sum().astype(float)
     out.index.names = ["season", "team"]
     return out
@@ -380,7 +414,7 @@ def penalty_counts(q4):
     pen = q4[(q4["penalty"] == 1) & q4["penalty_team"].notna()].copy()
     pen["drawn_by"] = np.where(pen["penalty_team"] == pen["home_team"], pen["away_team"], pen["home_team"])
     committed = pen.groupby(["season", "penalty_team"]).agg(
-        penalties=("penalty", "size"), penalty_yards=("penalty_yards", "sum"))
+        penalties=("penalty", "size"), penalty_yards=("penalty_yards", "sum"), close_penalties=("is_close", "sum"))
     committed.index.names = ["season", "team"]
     drawn = pen.groupby(["season", "drawn_by"]).agg(
         penalties_drawn=("penalty", "size"), penalty_yards_drawn=("penalty_yards", "sum"))
@@ -426,6 +460,7 @@ def add_derived_counts(df):
     df["net_penalties"] = df["penalties_drawn"] - df["penalties"]
     df["turnover_margin"] = df["takeaways"] - df["giveaways"]
     df["q4_point_diff"] = df["q4_points_for"] - df["q4_points_against"]
+    df["close_snaps"] = df["close_plays"] + df["def_close_plays"]
     return df
 
 
@@ -486,6 +521,9 @@ def main():
     id_cols = ["season", "era", "era_order", "team", "team_group", "is_top8", "season_rank",
                "wins", "losses", "ties", "win_pct", "points_for", "points_against", "point_diff"]
     era_summary = summarise(team_season, count_cols, ["era", "era_order", "team_group"])
+    all_years = team_season.assign(era=ALL_YEARS_LABEL, era_order=len(SEASONS) // ERA_LENGTH + 1)
+    era_summary = pd.concat(
+        [era_summary, summarise(all_years, count_cols, ["era", "era_order", "team_group"])], ignore_index=True)
     season_summary = summarise(team_season, count_cols, ["season", "era", "era_order", "team_group"])
 
     # Play-level file for anyone who wants to build their own measures in Power BI
